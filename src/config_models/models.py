@@ -120,9 +120,9 @@ class ConfigurationModel(models.Model):
                 raise TypeError(
                     f"cache_key_name() takes exactly {len(cls.KEY_FIELDS)} arguments ({len(args)} given)"
                 )
-            return f"configuration/{cls.__name__}/current/{','.join(str(arg) for arg in args)}"
+            return f"configuration/{cls._meta.label}/current/{','.join(str(arg) for arg in args)}"
         else:
-            return f'configuration/{cls.__name__}/current'
+            return f'configuration/{cls._meta.label}/current'
 
     @classmethod
     def current(cls, *args):
@@ -160,7 +160,7 @@ class ConfigurationModel(models.Model):
     def key_values_cache_key_name(cls, *key_fields):
         """ Key for fetching unique key values from the cache """
         key_fields = key_fields or cls.KEY_FIELDS
-        return f"configuration/{cls.__name__}/key_values/{','.join(key_fields)}"
+        return f"configuration/{cls._meta.label}/key_values/{','.join(key_fields)}"
 
     @classmethod
     def key_values(cls, *key_fields, **kwargs):
