@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from edx_django_utils.cache.utils import CachedResponse
 from example.models import (ExampleConfig, ExampleKeyedConfig,
                             ManyToManyExampleConfig)
+from example2.models import ExampleConfig as Example2Config
 from freezegun import freeze_time
 from rest_framework.test import APIRequestFactory
 
@@ -30,7 +31,7 @@ class ConfigurationModelTests(CacheIsolationTestCase):
     def test_cache_key_name(self):
         self.assertEqual(
             ExampleConfig.cache_key_name(),
-            'configuration/ExampleConfig/current'
+            'configuration/example.ExampleConfig/current'
         )
 
     def test_no_config_empty_cache(self):
@@ -192,7 +193,7 @@ class KeyedConfigurationModelTests(CacheIsolationTestCase):
     def test_cache_key_name(self, left, right):
         self.assertEqual(
             ExampleKeyedConfig.cache_key_name(left, right, self.user),
-            f'configuration/ExampleKeyedConfig/current/{left},{right},{self.user}'
+            f'configuration/example.ExampleKeyedConfig/current/{left},{right},{self.user}'
         )
 
     @ddt.data(
@@ -204,7 +205,7 @@ class KeyedConfigurationModelTests(CacheIsolationTestCase):
     def test_key_values_cache_key_name(self, args, expected_key):
         self.assertEqual(
             ExampleKeyedConfig.key_values_cache_key_name(*args),
-            f'configuration/ExampleKeyedConfig/key_values/{expected_key}')
+            f'configuration/example.ExampleKeyedConfig/key_values/{expected_key}')
 
     @ddt.data(('a', 'b'), ('c', 'd'))
     @ddt.unpack
@@ -477,3 +478,40 @@ class ConfigurationModelAPITests(CacheIsolationTestCase):
         request.user = self.user
         response = self.current_view(request)
         self.assertEqual(status_code, response.status_code)
+
+
+class CacheKeyIsolationTests(CacheIsolationTestCase):
+    """
+    Verify that two installed models with identical class names but different
+    app labels use distinct cache keys and do not share cached data.
+
+    This reproduces the collision described in openedx/django-config-models#506:
+    before the fix, cache_key_name() used cls.__name__ alone, so
+    example.ExampleConfig and example2.ExampleConfig shared one cache entry.
+    """
+
+    def test_cache_keys_differ_by_app_label(self):
+        """Cache keys must include the app label so same-named models stay isolated."""
+        key1 = ExampleConfig.cache_key_name()
+        key2 = Example2Config.cache_key_name()
+        self.assertNotEqual(key1, key2)
+        self.assertIn('example.ExampleConfig', key1)
+        self.assertIn('example2.ExampleConfig', key2)
+
+    def test_current_returns_own_row_not_other_apps_cached_entry(self):
+        """
+        Reading current() on one model must not return a cached value written
+        by the other model, even though the class names are identical.
+        """
+        # Populate example.ExampleConfig with a recognisable value.
+        ExampleConfig(string_field='from_example', enabled=True).save()
+
+        # First read: fills the cache under example.ExampleConfig's key.
+        entry1 = ExampleConfig.current()
+        self.assertEqual(entry1.string_field, 'from_example')
+
+        # example2.ExampleConfig has no rows; current() must return an empty
+        # unsaved instance, not the cached row from example.ExampleConfig.
+        entry2 = Example2Config.current()
+        self.assertEqual(entry2.string_field, '')
+        self.assertIsNone(entry2.pk)

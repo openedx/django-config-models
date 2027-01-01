@@ -32,6 +32,7 @@ INSTALLED_APPS = (
     'django.contrib.auth',
     'django.contrib.contenttypes',
     'example.apps.ExampleConfig',
+    'example2.apps.Example2Config',
     'config_models',
     'tests',
     'release_util'
